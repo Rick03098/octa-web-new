@@ -13,13 +13,21 @@ const apiClient: AxiosInstance = axios.create({
   timeout: 30000, // 30秒超时
 });
 
-// 请求拦截器：自动添加 token
+// 请求拦截器：自动添加 token 和 password 参数
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // JWT token 认证（如果存在）
     const token = localStorage.getItem('auth_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // 添加 password 参数（简单认证）
+    const password = import.meta.env.VITE_API_PASSWORD;
+    if (password) {
+      config.params = { ...config.params, password };
+    }
+
     return config;
   },
   (error) => {

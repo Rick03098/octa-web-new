@@ -6,4 +6,5 @@ export { authApi } from './auth';
 export { profilesApi } from './profiles';
 export { analysisApi } from './analysis';
 export { usersApi } from './users';
+export { backendApi } from './backend';
 
