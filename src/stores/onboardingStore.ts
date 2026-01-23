@@ -12,8 +12,10 @@ interface OnboardingStore extends UserOnboardingFlowState {
   setBirthLocation: (location: string) => void;
   setGender: (gender: UserGender | null) => void;
   setOrientationDegrees: (degrees: number | null) => void;
+  setEnvId: (envId: string | null) => void;
+  setCapturedPhoto: (photo: Blob | null) => void;
   reset: () => void;
-  
+
   // Computed values
   birthTimeString24: () => string | null;
 }
@@ -25,6 +27,8 @@ const initialState: UserOnboardingFlowState = {
   birthLocation: '',
   gender: null,
   orientationDegrees: null,
+  envId: null,
+  capturedPhoto: null,
 };
 
 export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
@@ -41,7 +45,11 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
   setGender: (gender) => set({ gender }),
   
   setOrientationDegrees: (degrees) => set({ orientationDegrees: degrees }),
-  
+
+  setEnvId: (envId) => set({ envId }),
+
+  setCapturedPhoto: (photo) => set({ capturedPhoto: photo }),
+
   reset: () => set(initialState),
   
   birthTimeString24: () => {

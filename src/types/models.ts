@@ -12,6 +12,8 @@ export interface UserOnboardingFlowState {
   birthLocation: string;
   gender: UserGender | null;
   orientationDegrees: number | null;
+  envId: string | null;
+  capturedPhoto: Blob | null;
 }
 
 /**

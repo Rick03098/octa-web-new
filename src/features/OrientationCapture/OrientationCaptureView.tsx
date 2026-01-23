@@ -1,12 +1,14 @@
-// [INPUT] react-router-dom的useNavigate, React hooks(useState, useEffect, useCallback), constants中的DSStrings, 样式文件, useDeviceOrientation hook, onboardingStore, permissions工具函数
-// [OUTPUT] OrientationCaptureView组件, 方向获取页面的UI和逻辑, 检测设备方向稳定3秒后记录方向数据并导航至加载页面
-// [POS] 特征层的方向获取组件, 连接拍摄完成页面和加载页面, 提供陀螺仪权限请求和方向稳定检测功能
-import { useState, useEffect, useCallback } from 'react';
+// [INPUT] react-router-dom的useNavigate, React hooks(useState, useEffect, useCallback), constants中的DSStrings, 样式文件, useDeviceOrientation hook, onboardingStore, permissions工具函数, backendApi, direction工具函数
+// [OUTPUT] OrientationCaptureView组件, 方向获取页面的UI和逻辑, 检测设备方向稳定3秒后记录方向数据并上传到后端, 导航至加载页面
+// [POS] 特征层的方向获取组件, 连接拍摄完成页面和加载页面, 提供陀螺仪权限请求和方向稳定检测功能, 负责上传环境方向
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DSStrings } from '../../constants/strings';
 import { useDeviceOrientation } from '../../hooks/useDeviceOrientation';
 import { useOnboardingStore } from '../../stores/onboardingStore';
 import { requestOrientationPermission, needsOrientationPermission } from '../../utils/permissions';
+import { backendApi } from '../../api/backend';
+import { degreesToDirection } from '../../utils/direction';
 import styles from './OrientationCaptureView.module.css';
 
 // 检测阶段类型
@@ -15,10 +17,13 @@ type DetectionPhase = 'intro' | 'waiting' | 'requesting' | 'detecting' | 'error'
 export function OrientationCaptureView() {
   const navigate = useNavigate();
   const setOrientationDegrees = useOnboardingStore((state) => state.setOrientationDegrees);
-  
+  const envId = useOnboardingStore((state) => state.envId);
+
   // 检测阶段状态 - 初始显示纯指引文案（无按钮）
   const [phase, setPhase] = useState<DetectionPhase>('intro');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const uploadStartedRef = useRef(false);
   
   // 使用方向检测 Hook
   const {
@@ -58,22 +63,52 @@ export function OrientationCaptureView() {
 
   // 监听稳定状态，自动完成
   useEffect(() => {
-    if (phase === 'detecting' && isStable && orientation.alpha !== null) {
+    if (phase === 'detecting' && isStable && orientation.alpha !== null && !uploadStartedRef.current) {
+      // 防止重复上传
+      uploadStartedRef.current = true;
+
       // 记录方向到 store
       const alpha = Math.round(orientation.alpha);
       setOrientationDegrees(alpha);
-      console.log('Orientation recorded:', alpha, '°', 
+      console.log('Orientation recorded:', alpha, '°',
         '| 方位:', orientation.directionName || '?',
         '| 绝对罗盘:', orientation.absolute ? '是' : '否'
       );
-      
+
       // 停止监听
       stopListening();
 
-      // 直接进入 Loading（Loading 第1屏：准备就绪 / 开始演算）
-      navigate('/loading');
+      // 上传方向到后端
+      const uploadDirection = async () => {
+        if (envId) {
+          setIsUploading(true);
+          try {
+            const direction = degreesToDirection(alpha);
+            console.log('[OrientationCapture] Uploading direction:', direction, 'for env_id:', envId);
+
+            await backendApi.updateEnvironmentDirection({
+              env_id: envId,
+              direction,
+            });
+
+            console.log('[OrientationCapture] Direction upload success');
+          } catch (error) {
+            console.error('[OrientationCapture] Direction upload failed:', error);
+            // 即使上传失败也继续导航
+          } finally {
+            setIsUploading(false);
+          }
+        } else {
+          console.log('[OrientationCapture] No envId, skipping direction upload');
+        }
+
+        // 直接进入 Loading（Loading 第1屏：准备就绪 / 开始演算）
+        navigate('/loading');
+      };
+
+      uploadDirection();
     }
-  }, [phase, isStable, orientation, setOrientationDegrees, stopListening, navigate]);
+  }, [phase, isStable, orientation, setOrientationDegrees, stopListening, navigate, envId]);
 
   // 处理方向检测错误
   useEffect(() => {

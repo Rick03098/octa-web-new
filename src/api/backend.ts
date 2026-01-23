@@ -52,6 +52,20 @@ interface GetReportResponse {
   completed_at: string | null;
 }
 
+/** 上传环境图片响应 */
+interface UploadEnvironmentPhotoResponse {
+  env_id: string;
+  photo_path: string;
+}
+
+/** 更新环境方向响应 */
+interface UpdateEnvironmentDirectionResponse {
+  env_id: string;
+}
+
+/** 8方向类型 */
+export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+
 // ============ 后端API函数 ============
 
 export const backendApi = {
@@ -180,6 +194,51 @@ export const backendApi = {
       birth_id: birth.birth_id,
       report,
     };
+  },
+
+  /**
+   * 上传环境图片
+   * POST /api/v1/environment/upload
+   */
+  uploadEnvironmentPhoto: async (data: {
+    user_id: string;
+    photo: Blob;
+  }): Promise<UploadEnvironmentPhotoResponse> => {
+    const formData = new FormData();
+    formData.append('user_id', data.user_id);
+    formData.append('photo', data.photo, 'environment.jpg');
+
+    const response = await api.post<BackendResponse<UploadEnvironmentPhotoResponse>>(
+      '/api/v1/environment/upload',
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
+    );
+    if (response.code !== 0) {
+      throw new Error(response.message || '上传环境图片失败');
+    }
+    return response.data!;
+  },
+
+  /**
+   * 更新环境方向
+   * POST /api/v1/environment/direction
+   */
+  updateEnvironmentDirection: async (data: {
+    env_id: string;
+    direction: Direction;
+  }): Promise<UpdateEnvironmentDirectionResponse> => {
+    const response = await api.post<BackendResponse<UpdateEnvironmentDirectionResponse>>(
+      '/api/v1/environment/direction',
+      data
+    );
+    if (response.code !== 0) {
+      throw new Error(response.message || '更新环境方向失败');
+    }
+    return response.data!;
   },
 };
 
