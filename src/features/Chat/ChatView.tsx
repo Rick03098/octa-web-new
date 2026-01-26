@@ -1,5 +1,5 @@
-// [INPUT] react-router-dom的useNavigate和useLocation hooks, DSStrings常量, 样式文件, ArrowLeftIcon/PlusIcon/ArrowUpIcon图标组件, /icons/icons.svg图标文件
-// [OUTPUT] ChatView组件, 对话页面的完整UI和交互逻辑, 导航返回主界面操作, 消息发送功能(待实现)
+// [INPUT] react-router-dom的useNavigate和useLocation hooks, DSStrings常量, 样式文件, ArrowLeftIcon/PlusIcon/ArrowUpIcon图标组件, backendApi
+// [OUTPUT] ChatView组件, 对话页面的完整UI和交互逻辑, 导航返回主界面操作, 调用后端聊天API
 // [POS] 特征层的对话组件, 从主界面进入, 展示对话历史和AI交互功能
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -7,7 +7,18 @@ import { DSStrings } from '../../constants/strings';
 import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon';
 import { PlusIcon } from '../../components/icons/PlusIcon';
 import { ArrowUpIcon } from '../../components/icons/ArrowUpIcon';
+import { api } from '../../api/client';
 import styles from './ChatView.module.css';
+
+// ============ 聊天 API 类型 ============
+
+// 后端直接返回数据，不包裹在 {code, message, data} 中
+interface ChatResponse {
+  reply: string;
+  session_id: string;
+  history_length: number;
+  model: string;
+}
 
 interface Message {
   id: string;
@@ -22,10 +33,38 @@ export function ChatView() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string>(() => {
+    // 从 localStorage 恢复 session_id，或生成新的
+    return localStorage.getItem('chat_session_id') || `session_${Date.now()}`;
+  });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showTopShadow, setShowTopShadow] = useState(false);
   const hasProcessedInitialMessage = useRef(false); // 防止重复处理初始消息
+
+  // 调用后端聊天 API
+  const sendMessageToBackend = async (message: string): Promise<string> => {
+    try {
+      const response = await api.post<ChatResponse>('/api/chat/qwen/', {
+        message,
+        session_id: sessionId,
+      });
+
+      // 后端直接返回数据，字段是 reply 而非 response
+      if (response.reply) {
+        // 更新 session_id
+        if (response.session_id) {
+          setSessionId(response.session_id);
+          localStorage.setItem('chat_session_id', response.session_id);
+        }
+        return response.reply;
+      }
+      throw new Error('聊天请求失败：无效响应');
+    } catch (err: any) {
+      console.error('[ChatView] 聊天API调用失败:', err);
+      throw err;
+    }
+  };
 
   // 从路由状态获取初始消息，如果是自动发送则直接发送
   useEffect(() => {
@@ -51,18 +90,30 @@ export function ChatView() {
         setMessages((prev) => [...prev, userMessage]);
         setIsLoading(true);
 
-        // TODO: 调用 API 获取 AI 回复
-        // 模拟 AI 回复
-        setTimeout(() => {
-          const aiMessage: Message = {
-            id: (Date.now() + 1).toString(),
-            role: 'assistant',
-            content: '桌面上物品繁多，缺乏规整和随意摆放，让在无形之中对你的专注力产生干扰，让人在工作时容易产生烦躁情绪。\n\n你，是 "癸水" 的化身——如同滋润万物的晨雾，细腻、敏锐，充满灵性与不拘一格的创造力。你的天性是流动、渗透和滋养，是那种能在头脑风暴中，提出让所有人"哇"一声的那个点子的人。\n\n于是，一场无声的拉锯战在你内心深处上演： 那如水雾般轻盈的你，渴望自由地探索、试错、创造；而那如大地般厚重的能量，则要求你稳定、尽责、提交完美的文档、遵守严格的流程。\n\n这不是"好"与"坏"的对抗，而是一种深刻的内在张力。 它让你时常感到，自己满腔的才华与灵感，仿佛被一种无形的压力所抑制，难以淋漓尽致地舒展。你不是没有力量，而是你的力量，正被过于沉重的土壤所束缚。',
-            timestamp: new Date(),
-          };
-          setMessages((prev) => [...prev, aiMessage]);
-          setIsLoading(false);
-        }, 1500);
+        // 调用后端聊天 API
+        sendMessageToBackend(initialMessage)
+          .then((aiResponse) => {
+            const aiMessage: Message = {
+              id: (Date.now() + 1).toString(),
+              role: 'assistant',
+              content: aiResponse,
+              timestamp: new Date(),
+            };
+            setMessages((prev) => [...prev, aiMessage]);
+          })
+          .catch((err) => {
+            // 错误时显示错误消息
+            const errorMessage: Message = {
+              id: (Date.now() + 1).toString(),
+              role: 'assistant',
+              content: `抱歉，发生了错误：${err.message || '请稍后重试'}`,
+              timestamp: new Date(),
+            };
+            setMessages((prev) => [...prev, errorMessage]);
+          })
+          .finally(() => {
+            setIsLoading(false);
+          });
       } else {
         // 只填充输入框，不自动发送
         setInputValue(initialMessage);
@@ -108,10 +159,11 @@ export function ChatView() {
   const handleSubmit = async () => {
     if (!inputValue.trim() || isLoading) return;
 
+    const messageContent = inputValue.trim();
     const userMessage: Message = {
       id: Date.now().toString(),
       role: 'user',
-      content: inputValue.trim(),
+      content: messageContent,
       timestamp: new Date(),
     };
 
@@ -119,18 +171,28 @@ export function ChatView() {
     setInputValue('');
     setIsLoading(true);
 
-    // TODO: 调用 API 获取 AI 回复
-    // 模拟 AI 回复
-    setTimeout(() => {
+    // 调用后端聊天 API
+    try {
+      const aiResponse = await sendMessageToBackend(messageContent);
       const aiMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: '桌面上物品繁多，缺乏规整和随意摆放，让在无形之中对你的专注力产生干扰，让人在工作时容易产生烦躁情绪。\n\n你，是 "癸水" 的化身——如同滋润万物的晨雾，细腻、敏锐，充满灵性与不拘一格的创造力。你的天性是流动、渗透和滋养，是那种能在头脑风暴中，提出让所有人"哇"一声的那个点子的人。\n\n于是，一场无声的拉锯战在你内心深处上演： 那如水雾般轻盈的你，渴望自由地探索、试错、创造；而那如大地般厚重的能量，则要求你稳定、尽责、提交完美的文档、遵守严格的流程。\n\n这不是"好"与"坏"的对抗，而是一种深刻的内在张力。 它让你时常感到，自己满腔的才华与灵感，仿佛被一种无形的压力所抑制，难以淋漓尽致地舒展。你不是没有力量，而是你的力量，正被过于沉重的土壤所束缚。',
+        content: aiResponse,
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, aiMessage]);
+    } catch (err: any) {
+      // 错误时显示错误消息
+      const errorMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: `抱歉，发生了错误：${err.message || '请稍后重试'}`,
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
       setIsLoading(false);
-    }, 1500);
+    }
   };
 
   // 处理输入框回车

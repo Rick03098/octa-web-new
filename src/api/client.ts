@@ -6,11 +6,12 @@ import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axio
 import type { ApiError } from '../types';
 
 const apiClient: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
+  // 开发环境使用相对路径（通过 Vite 代理），生产环境使用完整 URL
+  baseURL: import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'),
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000, // 30秒超时
+  timeout: 120000, // 120秒超时（AI 生成需要较长时间）
 });
 
 // 请求拦截器：自动添加 token 和 password 参数

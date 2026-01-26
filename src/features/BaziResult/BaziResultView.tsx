@@ -38,9 +38,21 @@ export function BaziResultView() {
         setLoading(true);
         setError(null);
 
-        // 验证用户输入
+        // 验证用户输入（刷新后 store 会被清空，直接使用占位数据）
         if (!birthDate || !birthTime || !birthLocation) {
-          throw new Error('请完善出生信息');
+          console.log('[BaziResult] 用户数据不完整，使用占位数据');
+          setFourSentences({
+            day_pillar: '',
+            strength_label: '',
+            sentences: {
+              '纳音': DSStrings.BaziResult.placeholders[0],
+              '舒适区': DSStrings.BaziResult.placeholders[1],
+              '能量来源': DSStrings.BaziResult.placeholders[2],
+              '相冲能量': DSStrings.BaziResult.placeholders[3],
+            },
+          });
+          setLoading(false);
+          return;
         }
 
         const birthTimeStr = birthTimeString24();
@@ -57,26 +69,41 @@ export function BaziResultView() {
           birth_place: birthLocation,
         });
 
-        // 调用后端API完整流程
-        const result = await backendApi.createProfileAndGetReport({
+        // 调用后端 API：创建用户 -> 设置生辰 -> 直接获取结构化分析结果
+        const result = await backendApi.createProfileAndGetBirthAnalysis({
           birth_date: birthDateStr,
           birth_time: birthTimeStr,
           birth_place: birthLocation,
-          report_type: 'basic',
         });
 
         console.log('[BaziResult] 后端API返回:', result);
 
-        // 将后端返回的报告转换为四句话格式
-        // 注意：根据后端实际返回格式调整
+        // 解析 analysis JSON 字符串，提取四个字段映射到四页
+        // 后端返回格式: { core_essence, favorable_path, caution_advice, life_wisdom }
+        let analysisObj: Record<string, string>;
+        try {
+          analysisObj = typeof result.analysis === 'string'
+            ? JSON.parse(result.analysis)
+            : result.analysis;
+        } catch {
+          // JSON 解析失败，降级为按句号拆分
+          const sentences = result.analysis.split('。').filter((s: string) => s.trim());
+          analysisObj = {
+            core_essence: sentences[0] || '',
+            favorable_path: sentences[1] || '',
+            caution_advice: sentences[2] || '',
+            life_wisdom: sentences[3] || '',
+          };
+        }
+
         setFourSentences({
           day_pillar: '',
           strength_label: '',
           sentences: {
-            '纳音': result.report.summary || DSStrings.BaziResult.placeholders[0],
-            '舒适区': result.report.abbr_prompt || DSStrings.BaziResult.placeholders[1],
-            '能量来源': result.report.full_report || DSStrings.BaziResult.placeholders[2],
-            '相冲能量': DSStrings.BaziResult.placeholders[3],
+            '纳音': analysisObj.core_essence || DSStrings.BaziResult.placeholders[0],
+            '舒适区': analysisObj.favorable_path || DSStrings.BaziResult.placeholders[1],
+            '能量来源': analysisObj.caution_advice || DSStrings.BaziResult.placeholders[2],
+            '相冲能量': analysisObj.life_wisdom || DSStrings.BaziResult.placeholders[3],
           },
         });
 
@@ -129,12 +156,22 @@ export function BaziResultView() {
     setStartX(e.touches[0].clientX);
   };
 
-  // 触摸移动
-  const handleTouchMove = (e: React.TouchEvent) => {
+  // 触摸移动（通过 useEffect 绑定 non-passive 事件）
+  const handleTouchMoveNative = (e: TouchEvent) => {
     if (!isSwiping) return;
-    // 阻止默认滚动行为
     e.preventDefault();
   };
+
+  // 绑定 non-passive touchmove 事件以支持 preventDefault
+  useEffect(() => {
+    const container = swipeContainerRef.current;
+    if (!container) return;
+
+    container.addEventListener('touchmove', handleTouchMoveNative, { passive: false });
+    return () => {
+      container.removeEventListener('touchmove', handleTouchMoveNative);
+    };
+  });
 
   // 触摸结束 - 处理滑动切换
   const handleTouchEnd = (e: React.TouchEvent) => {
@@ -214,7 +251,6 @@ export function BaziResultView() {
       className={styles.container}
       ref={swipeContainerRef}
       onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
