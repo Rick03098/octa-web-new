@@ -6,8 +6,8 @@ import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axio
 import type { ApiError } from '../types';
 
 const apiClient: AxiosInstance = axios.create({
-  // 始终使用相对路径，开发环境通过 Vite 代理，生产环境通过 nginx 代理
-  baseURL: '',
+  // 开发环境使用 Vite 代理（空字符串），生产环境使用完整 API 地址
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
   headers: {
     'Content-Type': 'application/json',
   },
