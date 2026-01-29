@@ -1,4 +1,4 @@
-// [INPUT] React hooks(useState, useEffect, useRef), react-router-dom的useNavigate, components中的ArrowLeftIcon, constants中的DSStrings, stores中的useOnboardingStore, api中的profilesApi, 样式文件
+// [INPUT] React hooks(useState, useEffect, useRef), react-router-dom的useNavigate, components中的ArrowLeftIcon, constants中的DSStrings, stores中的useOnboardingStore, api中的backendApi, 样式文件
 // [OUTPUT] BaziResultView组件, 八字结果展示页面的UI和交互逻辑, 显示八字四句话结果, 支持滑动切换4页, 最后一页跳转到权限开启页
 // [POS] 特征层的八字结果页面组件, 负责八字结果展示界面渲染和滑动切换, 是引导流程的第六步
 import { useState, useEffect, useRef } from 'react';
@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon';
 import { DSStrings } from '../../constants/strings';
 import { useOnboardingStore } from '../../stores/onboardingStore';
-import { profilesApi } from '../../api/profiles';
+import { backendApi } from '../../api/backend';
 import type { BaziFourSentencesResponse } from '../../types/models';
 import styles from './BaziResultView.module.css';
 
@@ -29,26 +29,105 @@ export function BaziResultView() {
   const pageKeys = ['纳音', '舒适区', '能量来源', '相冲能量'];
   const isLastPage = currentPage === pageKeys.length - 1;
 
+  // 从 onboardingStore 获取用户输入
+  const { birthDate, birthTime, birthLocation, birthTimeString24 } = useOnboardingStore();
+
   useEffect(() => {
-    // TODO: 需要从onboardingStore获取profileId，或者先创建profile
-    // 当前先使用占位数据
-    // 实际实现中应该：
-    // 1. 从onboardingStore获取用户输入信息
-    // 2. 创建或获取bazi profile
-    // 3. 调用getFourSentences获取结果
-    setLoading(false);
-    // 临时使用占位数据
-    setFourSentences({
-      day_pillar: '',
-      strength_label: '',
-      sentences: {
-        '纳音': DSStrings.BaziResult.placeholders[0],
-        '舒适区': DSStrings.BaziResult.placeholders[1],
-        '能量来源': DSStrings.BaziResult.placeholders[2],
-        '相冲能量': DSStrings.BaziResult.placeholders[3],
-      },
-    });
-  }, []);
+    const fetchBaziResult = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        // 验证用户输入（刷新后 store 会被清空，直接使用占位数据）
+        if (!birthDate || !birthTime || !birthLocation) {
+          console.log('[BaziResult] 用户数据不完整，使用占位数据');
+          setFourSentences({
+            day_pillar: '',
+            strength_label: '',
+            sentences: {
+              '纳音': DSStrings.BaziResult.placeholders[0],
+              '舒适区': DSStrings.BaziResult.placeholders[1],
+              '能量来源': DSStrings.BaziResult.placeholders[2],
+              '相冲能量': DSStrings.BaziResult.placeholders[3],
+            },
+          });
+          setLoading(false);
+          return;
+        }
+
+        const birthTimeStr = birthTimeString24();
+        if (!birthTimeStr) {
+          throw new Error('出生时间格式错误');
+        }
+
+        // 格式化日期为 YYYY-MM-DD
+        const birthDateStr = birthDate.toISOString().split('T')[0];
+
+        console.log('[BaziResult] 开始调用后端API...', {
+          birth_date: birthDateStr,
+          birth_time: birthTimeStr,
+          birth_place: birthLocation,
+        });
+
+        // 调用后端 API：创建用户 -> 设置生辰 -> 直接获取结构化分析结果
+        const result = await backendApi.createProfileAndGetBirthAnalysis({
+          birth_date: birthDateStr,
+          birth_time: birthTimeStr,
+          birth_place: birthLocation,
+        });
+
+        console.log('[BaziResult] 后端API返回:', result);
+
+        // 解析 analysis JSON 字符串，提取四个字段映射到四页
+        // 后端返回格式: { core_essence, favorable_path, caution_advice, life_wisdom }
+        let analysisObj: Record<string, string>;
+        try {
+          analysisObj = typeof result.analysis === 'string'
+            ? JSON.parse(result.analysis)
+            : result.analysis;
+        } catch {
+          // JSON 解析失败，降级为按句号拆分
+          const sentences = result.analysis.split('。').filter((s: string) => s.trim());
+          analysisObj = {
+            core_essence: sentences[0] || '',
+            favorable_path: sentences[1] || '',
+            caution_advice: sentences[2] || '',
+            life_wisdom: sentences[3] || '',
+          };
+        }
+
+        setFourSentences({
+          day_pillar: '',
+          strength_label: '',
+          sentences: {
+            '纳音': analysisObj.core_essence || DSStrings.BaziResult.placeholders[0],
+            '舒适区': analysisObj.favorable_path || DSStrings.BaziResult.placeholders[1],
+            '能量来源': analysisObj.caution_advice || DSStrings.BaziResult.placeholders[2],
+            '相冲能量': analysisObj.life_wisdom || DSStrings.BaziResult.placeholders[3],
+          },
+        });
+
+      } catch (err: any) {
+        console.error('[BaziResult] API调用失败:', err);
+        setError(err.message || '获取结果失败，请重试');
+        // 降级使用占位数据
+        setFourSentences({
+          day_pillar: '',
+          strength_label: '',
+          sentences: {
+            '纳音': DSStrings.BaziResult.placeholders[0],
+            '舒适区': DSStrings.BaziResult.placeholders[1],
+            '能量来源': DSStrings.BaziResult.placeholders[2],
+            '相冲能量': DSStrings.BaziResult.placeholders[3],
+          },
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchBaziResult();
+  }, [birthDate, birthTime, birthLocation, birthTimeString24]);
 
   // 当切换到最后一页时，1.5s后隐藏圆点
   useEffect(() => {
@@ -77,12 +156,22 @@ export function BaziResultView() {
     setStartX(e.touches[0].clientX);
   };
 
-  // 触摸移动
-  const handleTouchMove = (e: React.TouchEvent) => {
+  // 触摸移动（通过 useEffect 绑定 non-passive 事件）
+  const handleTouchMoveNative = (e: TouchEvent) => {
     if (!isSwiping) return;
-    // 阻止默认滚动行为
     e.preventDefault();
   };
+
+  // 绑定 non-passive touchmove 事件以支持 preventDefault
+  useEffect(() => {
+    const container = swipeContainerRef.current;
+    if (!container) return;
+
+    container.addEventListener('touchmove', handleTouchMoveNative, { passive: false });
+    return () => {
+      container.removeEventListener('touchmove', handleTouchMoveNative);
+    };
+  });
 
   // 触摸结束 - 处理滑动切换
   const handleTouchEnd = (e: React.TouchEvent) => {
@@ -162,7 +251,6 @@ export function BaziResultView() {
       className={styles.container}
       ref={swipeContainerRef}
       onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
